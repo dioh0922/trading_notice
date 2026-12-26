@@ -1,22 +1,22 @@
 .env
-/report
-/src/__pycache__
-/resource/*/*
-/resource/[0-9][0-9][0-9][0-9].xlsx
-scraping/target.txt
-/scraping/csv
-/plan/*/*.md
-/plan/*.md
-/train/data
-/train/models
-/train/reports
+.pytest_cache/
+.ruff_cache/
+__pycache__/
 *.pyc
-/train/src/stock_ml.egg-info
-train/extract.txt
-train/positions.csv
-train/reliability_table.json
-/batch
-/reports/llm_batch
-/reports
-/data/raw
-RULE.md
+*.log
+*.egg-info/
+build/
+dist/
+
+# 別管理の学習済みモデル
+models/
+
+# 動的データ・実行結果
+data/raw/
+data/history/
+
+# replace パイプラインの途中結果・自動生成ファイル
+replace/data/
+replace/models/
+replace/reports/
+replace/extract.txt
