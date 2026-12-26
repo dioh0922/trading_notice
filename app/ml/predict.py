@@ -62,7 +62,7 @@ def get_latest_features(
 
     for col in feature_cols:
         if col not in latest.columns:
-            default_val = 0.5 if ("rank" in col or "pct" in col) else 0.0
+            default_val = 0.5 if ("rank" in col or "pct" in col or col == "market_up_ratio") else 0.0
             latest = latest.with_columns(pl.lit(default_val).alias(col))
 
     return latest

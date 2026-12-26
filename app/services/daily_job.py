@@ -9,6 +9,7 @@ from app.repositories.history_store import HistoryStore
 from app.repositories.position_csv import PositionRepository
 from app.services.analyzer import DailyCheckResult, analyze_positions
 from app.services.discord import send_discord_notification
+from app.services.html_report import write_html_report
 from app.services.market_data import MarketDataUpdateResult, update_market_data
 from config.settings import Settings, get_settings
 
@@ -62,6 +63,9 @@ def run_daily_check(
 
     history_path = HistoryStore(cfg.history_dir).save(check_result)
     log.info("Saved daily check history to %s", history_path)
+
+    html_path = write_html_report(check_result, cfg.history_dir / "report.html")
+    log.info("Saved HTML report to %s", html_path)
 
     discord_sent = False
     if not skip_discord:

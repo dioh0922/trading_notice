@@ -10,6 +10,7 @@ class FeaturesConfig(BaseModel):
     windows: list[int] = Field(default_factory=lambda: [5, 20, 60])
     rsi_period: int = 14
     atr_period: int = 14
+    use_cross_features: bool = True
 
 
 class MLConfig(BaseModel):
