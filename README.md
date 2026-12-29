@@ -34,7 +34,23 @@ python -m app.scheduler
 python -m app.scheduler --run-now
 ```
 
-### 5. テスト実行
+### 5. Docker で単体起動（スケジューラ常駐）
+
+```bash
+# ビルドしてバックグラウンド起動（平日 15:45 JST 自動実行）
+docker compose up -d --build
+
+# ログ確認
+docker compose logs -f scheduler
+
+# 手動で1回だけ即座にテスト実行（Discord通知スキップ例）
+docker compose run --rm scheduler python -m app.services.daily_job --skip-discord
+
+# 停止
+docker compose down
+```
+
+### 6. テスト実行
 
 ```bash
 python -m pytest -v
