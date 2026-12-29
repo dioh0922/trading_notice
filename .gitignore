@@ -7,6 +7,7 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+plan/*.md
 
 # 別管理の学習済みモデル
 models/

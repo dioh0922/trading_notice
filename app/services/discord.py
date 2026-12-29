@@ -27,16 +27,18 @@ def _format_alert_field(item: PositionCheckItem) -> dict[str, Any]:
     ret_str = f"{item.unrealized_return * 100:+.2f}%" if item.unrealized_return is not None else "-"
     close_str = f"{item.latest_close:,.1f}" if item.latest_close is not None else "-"
     conf_str = f"{item.confidence * 100:.1f}%" if item.confidence is not None else "-"
-    prec_str = f"{item.precision * 100:.1f}%" if item.precision is not None else "校正なし"
-    days_str = f"{item.holding_days}日" if item.holding_days is not None else "-"
+
+    holding_str = f"{item.count}口"
+    if item.alert_level == "TIME_RULE" and item.holding_days is not None:
+        holding_str = f"{item.count}口・{item.holding_days}日"
+
+    flag_str = item.flags[0] if item.flags else "-"
 
     lines = [
-        f"現在値: **{close_str}** (取得: {item.entry_price:,.1f} / 損益: **{ret_str}** / 保有: {item.count}口・{days_str})",
-        f"予測: `{item.predicted_label or '-'}` (確信度: {conf_str}, 過去精度: {prec_str}{item.support_note})",
-        f"フラグ: {' / '.join(item.flags)}",
+        f"現在値: **{close_str}** (取得: {item.entry_price:,.1f} / 損益: **{ret_str}** / 保有: {holding_str})",
+        f"予測: `{item.predicted_label or '-'}` (確信度: {conf_str})",
+        f"フラグ: {flag_str}",
     ]
-    if item.recommended_rule_action:
-        lines.append(f"推奨: {item.recommended_rule_action}")
 
     return {
         "name": f"{item.code} {item.name}",

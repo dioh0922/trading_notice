@@ -65,6 +65,72 @@ def test_build_discord_payload_colors() -> None:
     assert stop_payload["embeds"][0]["color"] == COLOR_RED
 
 
+def test_format_alert_field_spec() -> None:
+    # 1. ルール未抵触 (alert_level="NONE") の場合: holding_days と 推奨 は出力されない
+    none_rule_item = PositionCheckItem(
+        code="7203",
+        name="Toyota",
+        entry_price=2900.0,
+        count=100,
+        holding_days=12,
+        latest_close=2850.0,
+        unrealized_return=-0.0172,
+        predicted_label="lower",
+        confidence=0.725,
+        precision=0.68,
+        support=30,
+        flags=["🚨 損切り警戒(予測下落)", "⚠️ 含み損到達も予測は上昇方向（回復の可能性）"],
+        alert_level="NONE",
+        recommended_rule_action="ルール抵触なし。継続保有・監視。",
+        status="success",
+    )
+    # 2. 30日ルール抵触 (alert_level="TIME_RULE") の場合: holding_days が出力され、推奨 は出力されない
+    time_rule_item = PositionCheckItem(
+        code="6758",
+        name="Sony",
+        entry_price=3000.0,
+        count=10,
+        holding_days=35,
+        latest_close=3050.0,
+        unrealized_return=0.0167,
+        predicted_label="middle",
+        confidence=0.55,
+        precision=0.60,
+        support=25,
+        flags=["⏱️ 30日ルール発動: 全清算検討"],
+        alert_level="TIME_RULE",
+        recommended_rule_action="保有から35日経過。\n全清算を検討してください。",
+        status="success",
+    )
+    result = DailyCheckResult(
+        run_at="2026-12-29T15:45:00",
+        total_positions=2,
+        success_count=2,
+        alert_count=2,
+        error_count=0,
+        items=[none_rule_item, time_rule_item],
+    )
+    payload = build_discord_payload(result)
+    fields = payload["embeds"][0]["fields"]
+    assert len(fields) == 2
+
+    none_val = fields[0]["value"]
+    assert "保有: 100口)" in none_val
+    assert "12日" not in none_val
+    assert "予測: `lower` (確信度: 72.5%)" in none_val
+    assert "フラグ: 🚨 損切り警戒(予測下落)" in none_val
+    flag_line = [line for line in none_val.splitlines() if line.startswith("フラグ:")][0]
+    assert " / " not in flag_line
+    assert "含み損到達" not in none_val
+    assert "過去精度" not in none_val
+    assert "推奨:" not in none_val
+
+    time_val = fields[1]["value"]
+    assert "保有: 10口・35日)" in time_val
+    assert "予測: `middle` (確信度: 55.0%)" in time_val
+    assert "推奨:" not in time_val
+
+
 def test_send_discord_notification_behavior() -> None:
     normal = _sample_result(alert=False)
     assert send_discord_notification("", normal) is False
