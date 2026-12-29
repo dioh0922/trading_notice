@@ -67,7 +67,7 @@ def evaluate_position_rules(
     current_date: str | date | datetime | None = None,
     take_profit_threshold: float = 0.10,
     stop_loss_threshold: float = -0.05,
-    time_rule_days: int = 10,
+    time_rule_days: int = 30,
     no_trend_range: float = 0.03,
 ) -> PositionStatus:
     """単一ポジションの取引ルール状態を評価する。"""
@@ -108,7 +108,7 @@ def evaluate_position_rules(
             "反落・下降の兆候（RSI過熱・MA割れ等）が見られる場合は一旦利確（または半数利確）してください。"
         )
 
-    # 優先順位 3: 10日ルール判定 (10日以上経過し、顕著な上昇/下落トレンドがない場合)
+    # 優先順位 3: 30日ルール判定 (30日以上経過し、顕著な上昇/下落トレンドがない場合)
     elif holding_days is not None and holding_days >= time_rule_days:
         if abs(unrealized_return) <= no_trend_range or not (
             take_profit_hit or stop_loss_hit
@@ -116,13 +116,13 @@ def evaluate_position_rules(
             time_rule_triggered = True
             alert_level = "TIME_RULE"
             if unrealized_return >= 0:
-                alert_message = f"⏱️ 10日横ばいルール（保有{holding_days}日・含み益）"
+                alert_message = f"⏱️ 30日横ばいルール（保有{holding_days}日・含み益）"
                 recommended_action = (
                     f"保有から{holding_days}日経過し明確なトレンドが出ていません。"
                     "含み益があるため、ルールに従い全清算を検討してください。"
                 )
             else:
-                alert_message = f"⏱️ 10日横ばいルール（保有{holding_days}日・含み損）"
+                alert_message = f"⏱️ 30日横ばいルール（保有{holding_days}日・含み損）"
                 recommended_action = (
                     f"保有から{holding_days}日経過し明確なトレンドが出ていません。"
                     "含み損があるため、ルールに従い半数損切り（ポジション半減）を検討してください。"

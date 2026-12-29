@@ -38,12 +38,12 @@ def test_build_alert_flags_time_rule_and_normal() -> None:
     profit_status = _PosStatus(
         unrealized_return=0.02, target_hit=_TargetHit(), time_rule_triggered=True
     )
-    assert build_alert_flags(profit_status, "neutral", 0.5) == ["⏱️ 10日ルール発動: 全清算検討"]
+    assert build_alert_flags(profit_status, "neutral", 0.5) == ["⏱️ 30日ルール発動: 全清算検討"]
 
     loss_status = _PosStatus(
         unrealized_return=-0.02, target_hit=_TargetHit(), time_rule_triggered=True
     )
-    assert build_alert_flags(loss_status, "neutral", 0.5) == ["⏱️ 10日ルール発動: 半数損切り検討"]
+    assert build_alert_flags(loss_status, "neutral", 0.5) == ["⏱️ 30日ルール発動: 半数損切り検討"]
 
     normal_status = _PosStatus(unrealized_return=0.01, target_hit=_TargetHit())
     assert build_alert_flags(normal_status, "upper", 0.64) == []

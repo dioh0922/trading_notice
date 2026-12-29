@@ -24,6 +24,104 @@ class DailyCheckJobOutput:
     history_path: Path
     discord_sent: bool
     market_update: MarketDataUpdateResult | None = None
+    html_path: Path | None = None
+
+
+def _fmt_price(val: float | None) -> str:
+    return f"{val:,.1f}" if val is not None else "-"
+
+
+def _fmt_pct(val: float | None, *, signed: bool = True) -> str:
+    if val is None:
+        return "-"
+    return f"{val * 100:+.2f}%" if signed else f"{val * 100:.1f}%"
+
+
+def _fmt_precision(precision: float | None, support: int, support_note: str) -> str:
+    if precision is None:
+        return "校正データなし"
+    note = f" {support_note}" if support_note else ""
+    return f"{precision * 100:.1f}% ({support}){note}"
+
+
+def format_daily_summary(output: DailyCheckJobOutput) -> str:
+    """DailyCheckJobOutput から trading_assistant 形式のコンソール用サマリを生成する。"""
+    result = output.check_result
+    date_str = result.run_at[:10] if len(result.run_at) >= 10 else result.run_at
+    lines: list[str] = [
+        f"# ポジション分析一括チェックレポート ({date_str})",
+        f"実行日時: {result.run_at}",
+        (
+            f"総銘柄数: {result.total_positions} "
+            f"(正常取得: {result.success_count}, 要注意: {result.alert_count}, エラー: {result.error_count})"
+        ),
+        "",
+        "## 要注意銘柄 (アラート発生)",
+    ]
+
+    attention_items = [item for item in result.items if item.is_alert or item.status == "error"]
+    if attention_items:
+        lines.extend(
+            [
+                "| コード | 名称 | 取得単価 | 保有日数 | 最新終値 | 損益率 | 予測 | 確信度 | 過去精度 | フラグ / 推奨アクション |",
+                "|---|---|---|---|---|---|---|---|---|---|",
+            ]
+        )
+        for item in attention_items:
+            if item.status == "success":
+                days_str = f"{item.holding_days}日" if item.holding_days is not None else "-"
+                prec_str = _fmt_precision(item.precision, item.support, item.support_note)
+                action_str = f" / 推奨: {item.recommended_rule_action}" if item.recommended_rule_action else ""
+                lines.append(
+                    f"| {item.code} | {item.name} | {_fmt_price(item.entry_price)} | {days_str} "
+                    f"| {_fmt_price(item.latest_close)} | {_fmt_pct(item.unrealized_return)} "
+                    f"| {item.predicted_label or '-'} | {_fmt_pct(item.confidence, signed=False)} "
+                    f"| {prec_str} | {item.flag_summary}{action_str} |"
+                )
+            else:
+                lines.append(
+                    f"| {item.code} | {item.name} | {_fmt_price(item.entry_price)} "
+                    f"| - | - | - | - | - | - | {item.flag_summary} (エラー: {item.error}) |"
+                )
+    else:
+        lines.append("現在、アラートが発生している銘柄はありません。")
+
+    lines.extend(
+        [
+            "",
+            "## 保有ポジション一覧",
+            "| コード | 名称 | 取得単価 | 口数 | 買付日 | 保有日数 | 最新終値 | 損益率 | 予測 | 確信度 | 過去精度 (母数) | フラグ | 最新データ日 |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        ]
+    )
+
+    for item in result.items:
+        entry_date = item.entry_date or "-"
+        if item.status == "success":
+            days_str = f"{item.holding_days}日" if item.holding_days is not None else "-"
+            prec_str = _fmt_precision(item.precision, item.support, item.support_note)
+            lines.append(
+                f"| {item.code} | {item.name} | {_fmt_price(item.entry_price)} | {item.count} "
+                f"| {entry_date} | {days_str} | {_fmt_price(item.latest_close)} "
+                f"| {_fmt_pct(item.unrealized_return)} | {item.predicted_label or '-'} "
+                f"| {_fmt_pct(item.confidence, signed=False)} | {prec_str} "
+                f"| {item.flag_summary} | {item.date or '-'} |"
+            )
+        else:
+            lines.append(
+                f"| {item.code} | {item.name} | {_fmt_price(item.entry_price)} | {item.count} "
+                f"| {entry_date} | - | - | - | - | - | - | {item.flag_summary} | - |"
+            )
+
+    lines.extend(
+        [
+            "",
+            f"履歴保存: {output.history_path}",
+            f"HTMLレポート: {output.html_path}" if output.html_path else "HTMLレポート: -",
+            f"Discord通知: {'送信済み' if output.discord_sent else 'スキップ/未送信'}",
+        ]
+    )
+    return "\n".join(lines)
 
 
 def run_daily_check(
@@ -81,6 +179,7 @@ def run_daily_check(
         history_path=history_path,
         discord_sent=discord_sent,
         market_update=market_update,
+        html_path=html_path,
     )
 
 
@@ -116,6 +215,8 @@ def main() -> None:
         output.discord_sent,
         output.history_path,
     )
+    print()
+    print(format_daily_summary(output))
 
 
 if __name__ == "__main__":

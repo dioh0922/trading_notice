@@ -87,9 +87,9 @@ def build_alert_flags(
         flags.append("🎯 利確ライン到達(+10%): 下降兆候監視")
     elif pos_status.time_rule_triggered:
         if unrealized_return >= 0:
-            flags.append("⏱️ 10日ルール発動: 全清算検討")
+            flags.append("⏱️ 30日ルール発動: 全清算検討")
         else:
-            flags.append("⏱️ 10日ルール発動: 半数損切り検討")
+            flags.append("⏱️ 30日ルール発動: 半数損切り検討")
 
     # 2. 予測に基づくアラート (閾値 0.65)
     if (

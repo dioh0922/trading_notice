@@ -8,7 +8,7 @@ from app.repositories.history_store import HistoryStore
 from app.repositories.position_csv import PositionRecord, PositionRepository
 from app.scheduler import next_weekday_run
 from app.services.analyzer import DailyCheckResult, PositionCheckItem
-from app.services.daily_job import run_daily_check
+from app.services.daily_job import format_daily_summary, main, run_daily_check
 from app.services.market_data import MarketDataUpdateResult
 from config.settings import Settings
 
@@ -76,3 +76,103 @@ def test_next_weekday_run() -> None:
 
     friday_after = datetime(2026, 12, 18, 16, 0, tzinfo=tz)
     assert next_weekday_run(friday_after, 15, 45) == datetime(2026, 12, 21, 15, 45, tzinfo=tz)
+
+
+def test_format_daily_summary_includes_alerts_and_positions(tmp_path: Path) -> None:
+    from app.services.daily_job import DailyCheckJobOutput
+
+    result = DailyCheckResult(
+        run_at="2026-12-26T15:45:00",
+        total_positions=2,
+        success_count=1,
+        alert_count=1,
+        error_count=1,
+        items=[
+            PositionCheckItem(
+                code="2331",
+                name="ALSOK",
+                entry_price=1475.0,
+                count=4,
+                entry_date="2026-12-17",
+                holding_days=5,
+                latest_close=1390.0,
+                date="2026-12-26",
+                unrealized_return=-0.0576,
+                predicted_label="lower",
+                confidence=0.72,
+                precision=0.68,
+                support=25,
+                flags=["🚨 損切りライン到達(-5%): 即時損切り対象"],
+                alert_level="STOP_LOSS",
+                recommended_rule_action="即時損切り",
+                status="success",
+            ),
+            PositionCheckItem(
+                code="9999",
+                name="テスト銘柄",
+                entry_price=1000.0,
+                count=1,
+                entry_date="2026-12-20",
+                status="error",
+                error="CSV not found",
+            ),
+        ],
+    )
+    output = DailyCheckJobOutput(
+        check_result=result,
+        history_path=tmp_path / "latest.json",
+        discord_sent=False,
+        html_path=tmp_path / "report.html",
+    )
+
+    summary = format_daily_summary(output)
+    assert "# ポジション分析一括チェックレポート (2026-12-26)" in summary
+    assert "総銘柄数: 2 (正常取得: 1, 要注意: 1, エラー: 1)" in summary
+    assert "## 要注意銘柄 (アラート発生)" in summary
+    assert "2331" in summary
+    assert "ALSOK" in summary
+    assert "即時損切り" in summary
+    assert "CSV not found" in summary
+    assert "## 保有ポジション一覧" in summary
+    assert "Discord通知: スキップ/未送信" in summary
+
+
+def test_daily_job_main_prints_summary(tmp_path: Path, monkeypatch, capsys) -> None:
+    from app.services.daily_job import DailyCheckJobOutput
+
+    fake_output = DailyCheckJobOutput(
+        check_result=DailyCheckResult(
+            run_at="2026-12-26T15:45:00",
+            total_positions=1,
+            success_count=1,
+            alert_count=0,
+            error_count=0,
+            items=[
+                PositionCheckItem(
+                    code="2331",
+                    name="ALSOK",
+                    entry_price=1475.0,
+                    count=4,
+                    entry_date="2026-12-17",
+                    holding_days=5,
+                    latest_close=1480.0,
+                    date="2026-12-26",
+                    unrealized_return=0.0034,
+                    predicted_label="timeout",
+                    confidence=0.60,
+                    status="success",
+                )
+            ],
+        ),
+        history_path=tmp_path / "latest.json",
+        discord_sent=False,
+        html_path=tmp_path / "report.html",
+    )
+    monkeypatch.setattr("app.services.daily_job.run_daily_check", lambda **kwargs: fake_output)
+    monkeypatch.setattr("sys.argv", ["daily_job.py", "--skip-market-update", "--skip-discord"])
+
+    main()
+    captured = capsys.readouterr()
+    assert "# ポジション分析一括チェックレポート (2026-12-26)" in captured.out
+    assert "現在、アラートが発生している銘柄はありません。" in captured.out
+    assert "| 2331 | ALSOK |" in captured.out
