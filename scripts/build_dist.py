@@ -47,7 +47,7 @@ def build_dist(
             raise FileNotFoundError(f"必須ディレクトリが見つかりません: {src}")
         shutil.copytree(src, dist_dir / dir_name, ignore=IGNORE_PATTERNS)
 
-    for file_name in ("pyproject.toml", ".env.example", "README.md"):
+    for file_name in ("pyproject.toml", ".env.example", "README.md", "Dockerfile", ".dockerignore", "docker-compose.yml"):
         src = PROJECT_ROOT / file_name
         if src.exists():
             shutil.copy2(src, dist_dir / file_name)
