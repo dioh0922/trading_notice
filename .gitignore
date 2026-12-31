@@ -15,9 +15,11 @@ models/
 # 動的データ・実行結果
 data/raw/
 data/history/
+data/entry_analysis/
 
 # replace パイプラインの途中結果・自動生成ファイル
 replace/data/
 replace/models/
 replace/reports/
 replace/extract.txt
+data/watchlist.csv

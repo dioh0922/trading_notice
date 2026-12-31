@@ -7,13 +7,21 @@ from pathlib import Path
 
 from app.repositories.history_store import HistoryStore
 from app.repositories.position_csv import PositionRepository
+from app.repositories.watchlist import WatchlistRepository
 from app.services.analyzer import DailyCheckResult, analyze_positions
-from app.services.discord import send_discord_notification
+from app.services.discord import send_discord_notification, send_entry_signal
+from app.services.entry_analyzer import EntryAnalysisResult, analyze_watchlist
 from app.services.html_report import write_html_report
 from app.services.market_data import MarketDataUpdateResult, update_market_data
 from config.settings import Settings, get_settings
 
 log = logging.getLogger(__name__)
+
+
+def _log_info_multiline(text: str) -> None:
+    """複数行の文字列を INFO レベルで1行ずつログ出力する。"""
+    for line in text.splitlines():
+        log.info(line)
 
 
 @dataclass
@@ -174,13 +182,102 @@ def run_daily_check(
             market_errors=market_errors,
         )
 
-    return DailyCheckJobOutput(
+    output = DailyCheckJobOutput(
         check_result=check_result,
         history_path=history_path,
         discord_sent=discord_sent,
         market_update=market_update,
         html_path=html_path,
     )
+    _log_info_multiline(format_daily_summary(output))
+    return output
+
+
+def run_entry_analysis_job(
+    settings: Settings | None = None,
+    *,
+    skip_market_update: bool = False,
+    skip_discord: bool = False,
+) -> EntryAnalysisResult:
+    """ウォッチリスト銘柄のエントリー分析を実行し、Discord 通知まで行う。"""
+    cfg = settings or get_settings()
+
+    watchlist = WatchlistRepository(cfg.watchlist_csv_path).load_all()
+    log.info("Loaded %d watchlist tickers from %s", len(watchlist), cfg.watchlist_csv_path)
+
+    names: dict[str, str] = {}
+    names_path = cfg.raw_data_dir / "names.json"
+    if names_path.exists():
+        import json
+
+        with open(names_path, "r", encoding="utf-8") as f:
+            names = json.load(f)
+
+    result = analyze_watchlist(
+        watchlist=watchlist,
+        model_dir=cfg.model_dir,
+        ml_config_path=cfg.ml_config_path,
+        raw_data_dir=cfg.raw_data_dir,
+        entry_analysis_dir=cfg.entry_analysis_dir,
+        names=names,
+        skip_market_update=skip_market_update,
+    )
+
+    if not skip_discord and cfg.discord_entry_alert:
+        send_entry_signal(webhook_url=cfg.discord_webhook_url, result=result)
+
+    if result.alert_signals:
+        log.info("Notifying entry alert signals: %s", ", ".join(
+            f"{s.code}({s.predictions['task1'].label})" for s in result.alert_signals
+        ))
+    else:
+        log.info("No entry alert signals to notify.")
+
+    log.info(
+        "Entry analysis done: total=%d, success=%d, error=%d, alerts=%d",
+        result.total,
+        result.success_count,
+        result.error_count,
+        len(result.alert_signals),
+    )
+    _log_info_multiline(format_entry_summary(result))
+    return result
+
+
+def format_entry_summary(result: EntryAnalysisResult) -> str:
+    """EntryAnalysisResult からコンソール用サマリ文字列を生成する。"""
+    date_str = result.run_at[:10] if len(result.run_at) >= 10 else result.run_at
+    lines: list[str] = [
+        f"# エントリー分析レポート ({date_str})",
+        f"実行日時: {result.run_at}",
+        (
+            f"総銘柄数: {result.total} "
+            f"(正常分析: {result.success_count}, エラー: {result.error_count})"
+        ),
+        "",
+    ]
+
+    if result.alert_signals:
+        lines.append(f"## 通知対象シグナル ({len(result.alert_signals)}件)")
+        lines.append("| コード | 名称 | 現在値 | 予測 | 確信度 |")
+        lines.append("|---|---|---|---|---|")
+        for s in result.alert_signals:
+            pred = s.predictions.get("task1")
+            close_str = f"{s.close:,.1f}" if s.close is not None else "-"
+            label_str = pred.label if pred else "-"
+            conf_str = f"{pred.confidence * 100:.1f}%" if pred else "-"
+            lines.append(f"| {s.code} | {s.name} | {close_str} | {label_str} | {conf_str} |")
+    else:
+        lines.append("通知対象となる強いシグナルはありません。")
+
+    if result.error_count > 0:
+        lines.append("")
+        lines.append("## エラー銘柄")
+        for s in result.signals:
+            if s.status == "error":
+                lines.append(f"- `{s.code}`: {s.error}")
+
+    return "\n".join(lines)
 
 
 def main() -> None:
@@ -199,7 +296,28 @@ def main() -> None:
         action="store_true",
         help="Skip sending Discord notification.",
     )
+    parser.add_argument(
+        "--run-entry-analysis",
+        action="store_true",
+        help="Run entry analysis for watchlist instead of daily position check.",
+    )
     args = parser.parse_args()
+
+    if args.run_entry_analysis:
+        result = run_entry_analysis_job(
+            skip_market_update=args.skip_market_update,
+            skip_discord=args.skip_discord,
+        )
+        log.info(
+            "Done: total=%d, success=%d, error=%d, alerts=%d",
+            result.total,
+            result.success_count,
+            result.error_count,
+            len(result.alert_signals),
+        )
+        print()
+        print(format_entry_summary(result))
+        return
 
     output = run_daily_check(
         skip_market_update=args.skip_market_update,

@@ -9,6 +9,7 @@ features:
   windows: [5, 20, 60]
   rsi_period: 14
   atr_period: 14
+  # 相対順位・市場平均偏差などのクロスセクショナル特徴量を計算する
   use_cross_features: true
 
 labels:

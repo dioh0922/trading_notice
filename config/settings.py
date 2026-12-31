@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     model_dir: Path = Field(
         default_factory=lambda: PROJECT_ROOT / "models" / "task2"
     )
+    watchlist_csv_path: Path = Field(
+        default_factory=lambda: PROJECT_ROOT / "data" / "watchlist.csv"
+    )
+    entry_analysis_dir: Path = Field(
+        default_factory=lambda: PROJECT_ROOT / "data" / "entry_analysis"
+    )
     reliability_path: Path = Field(
         default_factory=lambda: PROJECT_ROOT / "config" / "reliability_table.json"
     )
@@ -42,6 +48,7 @@ class Settings(BaseSettings):
     # Discord 通知設定
     discord_webhook_url: str = ""
     discord_notify_on_no_alert: bool = True
+    discord_entry_alert: bool = False
 
     # スケジューラ設定 (JST)
     schedule_timezone: str = "Asia/Tokyo"

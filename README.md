@@ -55,3 +55,44 @@ docker compose down
 ```bash
 python -m pytest -v
 ```
+
+## Phase 3: エントリー分析（ウォッチリスト）
+
+### ウォッチリストの用意
+
+`data/watchlist.csv` に分析対象銘柄を登録します。
+
+```csv
+code,watch_name,added_at
+2331,ALSOK,2026-12-30
+6758,Sony,2026-12-30
+```
+
+### エントリー分析の実行
+
+```bash
+# 手動で1回実行（yfinance 更新 + 分析 + 個別JSON保存）
+python -m app.services.daily_job --run-entry-analysis
+
+# 既存CSVを使い、Discord通知をスキップして動作確認
+python -m app.services.daily_job --run-entry-analysis --skip-market-update --skip-discord
+```
+
+### スケジューラで自動実行
+
+`--run-entry-analysis` を付けると、平日 16:45 JST にもウォッチリスト分析が実行されます。
+強いシグナル（`upper`/`lower` かつ信頼度 >= 0.70）がある場合、
+`DISCORD_ENTRY_ALERT=true` が設定されていれば Discord に通知されます。
+
+```bash
+python -m app.scheduler --run-entry-analysis
+```
+
+### 通知設定
+
+`.env` で以下を設定します。
+
+```bash
+# エントリー分析の強いシグナルを Discord 通知する
+DISCORD_ENTRY_ALERT=true
+```
