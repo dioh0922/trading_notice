@@ -4,12 +4,17 @@ import httpx
 
 from app.services.analyzer import DailyCheckResult, PositionCheckItem
 from app.services.discord import (
+    COLOR_BLUE,
+    COLOR_GRAY,
     COLOR_GREEN,
     COLOR_ORANGE,
     COLOR_RED,
     build_discord_payload,
+    build_entry_payload,
     send_discord_notification,
+    send_entry_signal,
 )
+from app.services.entry_analyzer import EntryAnalysisResult, EntrySignal, PredictionResult
 
 
 def _sample_result(alert: bool = False, stop_loss: bool = False) -> DailyCheckResult:
@@ -151,3 +156,86 @@ def test_send_discord_notification_behavior() -> None:
         )
     assert sent is True
     assert called["url"] == "https://discord.com/api/webhooks/test"
+
+
+def _sample_entry_result(alert_label: str = "up", confidence: float = 0.80) -> EntryAnalysisResult:
+    return EntryAnalysisResult(
+        run_at="2026-12-30T16:45:00",
+        total=2,
+        success_count=2,
+        error_count=0,
+        signals=[
+            EntrySignal(
+                code="TEST",
+                name="Test Entry",
+                date="2026-12-30",
+                close=1500.0,
+                predictions={
+                    "task1": PredictionResult(label=alert_label, confidence=confidence),
+                    "task3_hit": PredictionResult(label="hit", confidence=0.65),
+                },
+                status="success",
+            ),
+            EntrySignal(
+                code="WEAK",
+                name="Weak Signal",
+                date="2026-12-30",
+                close=2000.0,
+                predictions={
+                    "task1": PredictionResult(label="upper", confidence=0.50),
+                },
+                status="success",
+            ),
+        ],
+    )
+
+
+def test_build_entry_payload_colors() -> None:
+    alert_payload = build_entry_payload(_sample_entry_result())
+    assert alert_payload["embeds"][0]["color"] == COLOR_BLUE
+    assert len(alert_payload["embeds"][0]["fields"]) == 1
+    assert "TEST Test Entry" in alert_payload["embeds"][0]["fields"][0]["name"]
+
+    no_alert = build_entry_payload(
+        EntryAnalysisResult(
+            run_at="2026-12-30T16:45:00",
+            total=1,
+            success_count=1,
+            error_count=0,
+            signals=[
+                EntrySignal(
+                    code="WEAK",
+                    name="Weak",
+                    date="2026-12-30",
+                    close=1000.0,
+                    predictions={"task1": PredictionResult(label="timeout", confidence=0.90)},
+                    status="success",
+                )
+            ],
+        )
+    )
+    assert no_alert["embeds"][0]["color"] == COLOR_GRAY
+    assert no_alert["embeds"][0]["fields"] == []
+    assert "強いシグナルなし" in no_alert["embeds"][0]["title"]
+
+
+def test_send_entry_signal_behavior() -> None:
+    alert = _sample_entry_result()
+    assert send_entry_signal("", alert) is False
+
+    called = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        called["url"] = str(request.url)
+        return httpx.Response(204)
+
+    transport = httpx.MockTransport(handler)
+    with httpx.Client(transport=transport) as client:
+        sent = send_entry_signal(
+            "https://discord.com/api/webhooks/test",
+            alert,
+            client=client,
+        )
+    assert sent is True
+    assert called["url"] == "https://discord.com/api/webhooks/test"
+

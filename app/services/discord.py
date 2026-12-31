@@ -6,12 +6,15 @@ from typing import Any
 import httpx
 
 from app.services.analyzer import DailyCheckResult, PositionCheckItem
+from app.services.entry_analyzer import EntryAnalysisResult, EntrySignal
 
 log = logging.getLogger(__name__)
 
 COLOR_RED = 0xE74C3C
 COLOR_ORANGE = 0xF39C12
 COLOR_GREEN = 0x2ECC71
+COLOR_BLUE = 0x3498DB
+COLOR_GRAY = 0x95A5A6
 
 MAX_EMBED_FIELDS = 25
 MAX_FIELD_VALUE_LEN = 1000
@@ -149,5 +152,90 @@ def send_discord_notification(
         "Discord notification sent successfully (alerts=%d, errors=%d).",
         result.alert_count,
         result.error_count,
+    )
+    return True
+
+
+def _format_entry_signal_field(signal: EntrySignal) -> dict[str, Any]:
+    task1 = signal.predictions.get("task1")
+    conf_str = f"{task1.confidence * 100:.1f}%" if task1 else "-"
+    task3_hit = signal.predictions.get("task3_hit")
+    task3_days = signal.predictions.get("task3_days")
+    task3 = task3_hit or task3_days
+    task3_str = f"{task3.label} ({task3.confidence * 100:.1f}%)" if task3 else "-"
+
+    close_str = f"{signal.close:,.1f}" if signal.close is not None else "-"
+    lines = [
+        f"現在値: **{close_str}** (取得日: {signal.date})",
+        f"中期トレンド予測: `{task1.label if task1 else '-'}` (確信度: {conf_str})",
+        f"task3 予測: {task3_str}",
+    ]
+    return {
+        "name": f"{signal.code} {signal.name}",
+        "value": _truncate("\n".join(lines)),
+        "inline": False,
+    }
+
+
+def build_entry_payload(result: EntryAnalysisResult) -> dict[str, Any]:
+    """EntryAnalysisResult からエントリー通知用 Discord JSON ペイロードを構築する。"""
+    alert_signals = result.alert_signals
+    color = COLOR_BLUE if alert_signals else COLOR_GRAY
+
+    summary_lines = [
+        f"実行日時: {result.run_at}",
+        f"総銘柄数: **{result.total}** (正常分析: {result.success_count}, エラー: {result.error_count})",
+    ]
+
+    fields: list[dict[str, Any]] = []
+    for signal in alert_signals[:MAX_EMBED_FIELDS]:
+        fields.append(_format_entry_signal_field(signal))
+
+    if len(alert_signals) > MAX_EMBED_FIELDS:
+        omitted = len(alert_signals) - MAX_EMBED_FIELDS
+        summary_lines.append(f"※ 表示上限のため他 {omitted} 件のエントリー候補を省略しました。")
+
+    if not alert_signals:
+        title = "✅ エントリー分析: 強いシグナルなし"
+    else:
+        title = f"🔔 エントリー分析: 候補 {len(alert_signals)}件"
+
+    embed: dict[str, Any] = {
+        "title": title,
+        "description": "\n".join(summary_lines),
+        "color": color,
+        "fields": fields,
+    }
+    return {"embeds": [embed]}
+
+
+def send_entry_signal(
+    webhook_url: str,
+    result: EntryAnalysisResult,
+    client: httpx.Client | None = None,
+) -> bool:
+    """Discord Webhook へエントリー候補通知を送信する。送信した場合は True を返す。"""
+    url = webhook_url.strip()
+    if not url:
+        log.info("DISCORD_WEBHOOK_URL is not configured; skipping entry signal notification.")
+        return False
+
+    if not result.alert_signals:
+        log.info("No entry alert signals detected; skipping entry notification.")
+        return False
+
+    payload = build_entry_payload(result)
+
+    if client is not None:
+        resp = client.post(url, json=payload, timeout=15.0)
+        resp.raise_for_status()
+    else:
+        with httpx.Client(timeout=15.0) as c:
+            resp = c.post(url, json=payload)
+            resp.raise_for_status()
+
+    log.info(
+        "Entry signal Discord notification sent successfully (%d signals).",
+        len(result.alert_signals),
     )
     return True

@@ -25,15 +25,16 @@ def compute_features_single(
             ]
         )
 
-    # 正規化ATR (NATR = ATR / close)
+    # ATR / 正規化ATR (NATR = ATR / close)
     atr_high_low = pl.col("high") - pl.col("low")
     atr_high_close = (pl.col("high") - pl.col("close").shift(1)).abs()
     atr_low_close = (pl.col("low") - pl.col("close").shift(1)).abs()
     true_range = pl.max_horizontal(atr_high_low, atr_high_close, atr_low_close)
+    atr = true_range.rolling_mean(window_size=atr_period).alias("atr_14")
     natr = (true_range.rolling_mean(window_size=atr_period) / pl.col("close")).alias(
         "natr_14"
     )
-    exprs.append(natr)
+    exprs.extend([atr, natr])
 
     out = out.with_columns(exprs)
 
