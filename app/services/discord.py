@@ -158,16 +158,37 @@ def send_discord_notification(
 
 def _format_entry_signal_field(signal: EntrySignal) -> dict[str, Any]:
     task1 = signal.predictions.get("task1")
-    conf_str = f"{task1.confidence * 100:.1f}%" if task1 else "-"
+    conf_str = (
+        f"{task1.confidence * 100:.1f}%"
+        if task1 and task1.confidence is not None
+        else "-"
+    )
+    if task1 and task1.label == "up":
+        dir_label = "📈 上昇期待 (up)"
+    elif task1 and task1.label == "down":
+        dir_label = "📉 下落警戒 (down)"
+    else:
+        dir_label = f"`{task1.label}`" if task1 else "-"
+
+    task3_parts: list[str] = []
     task3_hit = signal.predictions.get("task3_hit")
+    if task3_hit:
+        hit_conf = f" ({task3_hit.confidence * 100:.1f}%)" if task3_hit.confidence is not None else ""
+        task3_parts.append(f"到達: `{task3_hit.label}`{hit_conf}")
     task3_days = signal.predictions.get("task3_days")
-    task3 = task3_hit or task3_days
-    task3_str = f"{task3.label} ({task3.confidence * 100:.1f}%)" if task3 else "-"
+    if task3_days:
+        days_str = (
+            f"約{task3_days.value:.1f}日"
+            if task3_days.value is not None
+            else task3_days.label
+        )
+        task3_parts.append(f"日数目安: {days_str}")
+    task3_str = " / ".join(task3_parts) if task3_parts else "-"
 
     close_str = f"{signal.close:,.1f}" if signal.close is not None else "-"
     lines = [
         f"現在値: **{close_str}** (取得日: {signal.date})",
-        f"中期トレンド予測: `{task1.label if task1 else '-'}` (確信度: {conf_str})",
+        f"中期トレンド予測: {dir_label} (確信度: {conf_str})",
         f"task3 予測: {task3_str}",
     ]
     return {
@@ -180,7 +201,15 @@ def _format_entry_signal_field(signal: EntrySignal) -> dict[str, Any]:
 def build_entry_payload(result: EntryAnalysisResult) -> dict[str, Any]:
     """EntryAnalysisResult からエントリー通知用 Discord JSON ペイロードを構築する。"""
     alert_signals = result.alert_signals
-    color = COLOR_BLUE if alert_signals else COLOR_GRAY
+    error_signals = [s for s in result.signals if s.status == "error"]
+    has_errors = bool(error_signals) or bool(result.market_errors)
+
+    if has_errors:
+        color = COLOR_RED
+    elif alert_signals:
+        color = COLOR_BLUE
+    else:
+        color = COLOR_GRAY
 
     summary_lines = [
         f"実行日時: {result.run_at}",
@@ -195,7 +224,31 @@ def build_entry_payload(result: EntryAnalysisResult) -> dict[str, Any]:
         omitted = len(alert_signals) - MAX_EMBED_FIELDS
         summary_lines.append(f"※ 表示上限のため他 {omitted} 件のエントリー候補を省略しました。")
 
-    if not alert_signals:
+    if error_signals and len(fields) < MAX_EMBED_FIELDS:
+        err_lines = [f"- `{s.code}`: {s.error}" for s in error_signals]
+        fields.append(
+            {
+                "name": "分析エラー銘柄",
+                "value": _truncate("\n".join(err_lines)),
+                "inline": False,
+            }
+        )
+
+    if result.market_errors and len(fields) < MAX_EMBED_FIELDS:
+        mkt_lines = [f"- `{code}`: {msg}" for code, msg in result.market_errors.items()]
+        fields.append(
+            {
+                "name": "株価取得エラー",
+                "value": _truncate("\n".join(mkt_lines)),
+                "inline": False,
+            }
+        )
+
+    if has_errors and not alert_signals:
+        title = "⚠️ エントリー分析: エラーあり"
+    elif has_errors:
+        title = f"⚠️ エントリー分析: 候補 {len(alert_signals)}件 (エラーあり)"
+    elif not alert_signals:
         title = "✅ エントリー分析: 強いシグナルなし"
     else:
         title = f"🔔 エントリー分析: 候補 {len(alert_signals)}件"
@@ -220,7 +273,8 @@ def send_entry_signal(
         log.info("DISCORD_WEBHOOK_URL is not configured; skipping entry signal notification.")
         return False
 
-    if not result.alert_signals:
+    has_errors = result.error_count > 0 or bool(result.market_errors)
+    if not result.alert_signals and not has_errors:
         log.info("No entry alert signals detected; skipping entry notification.")
         return False
 

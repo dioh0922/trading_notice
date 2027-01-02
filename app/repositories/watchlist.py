@@ -85,13 +85,17 @@ class WatchlistRepository:
 
     def add(self, code: str, name: str | None = None) -> WatchlistRecord:
         """銘柄を追加する。既に存在する場合は既存レコードを返す。"""
+        cleaned_code = str(code).strip()
+        if not cleaned_code:
+            raise ValueError("銘柄コード (code) は空にできません。")
+
         records = self.load_all()
         codes = [r.code for r in records]
-        if code in codes:
-            return records[codes.index(code)]
+        if cleaned_code in codes:
+            return records[codes.index(cleaned_code)]
 
         rec = WatchlistRecord(
-            code=code,
+            code=cleaned_code,
             watch_name=name,
             added_at=datetime.now(ZoneInfo("Asia/Tokyo")).date().isoformat(),
         )
@@ -101,9 +105,10 @@ class WatchlistRepository:
 
     def remove(self, code: str) -> bool:
         """指定銘柄を削除する。削除した場合は True を返す。"""
+        cleaned_code = str(code).strip()
         records = self.load_all()
         original_len = len(records)
-        records = [r for r in records if r.code != code]
+        records = [r for r in records if r.code != cleaned_code]
         if len(records) == original_len:
             return False
         self.save_all(records)

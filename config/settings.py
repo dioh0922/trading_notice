@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     history_dir: Path = Field(
         default_factory=lambda: PROJECT_ROOT / "data" / "history"
     )
+    models_root_dir: Path = Field(
+        default_factory=lambda: PROJECT_ROOT / "models"
+    )
     model_dir: Path = Field(
         default_factory=lambda: PROJECT_ROOT / "models" / "task2"
     )

@@ -26,6 +26,8 @@ IGNORE_PATTERNS = shutil.ignore_patterns(
 )
 
 POSITIONS_EXAMPLE_CONTENT = "code,entry_price,count,entry_date\n"
+WATCHLIST_EXAMPLE_CONTENT = "code,watch_name,added_at\n"
+MODEL_TASKS = ("task2", "task1", "task3_hit", "task3_days")
 
 
 def build_dist(
@@ -53,29 +55,38 @@ def build_dist(
             shutil.copy2(src, dist_dir / file_name)
 
     # 2. モデル配置用ディレクトリ（オプションで実モデルを同梱）
-    model_dest = dist_dir / "models" / "task2"
-    model_dest.mkdir(parents=True, exist_ok=True)
+    models_root = dist_dir / "models"
+    (models_root / "task2").mkdir(parents=True, exist_ok=True)
     if include_models:
-        model_src = PROJECT_ROOT / "models" / "task2"
-        if not model_src.exists():
-            raise FileNotFoundError(f"モデルディレクトリが見つかりません: {model_src}")
-        copied = 0
-        for p in model_src.iterdir():
-            if p.is_file() and (p.name == "metadata.json" or p.name.startswith("fold") and p.suffix == ".joblib"):
-                shutil.copy2(p, model_dest / p.name)
-                copied += 1
-        if copied == 0:
-            raise FileNotFoundError(f"コピー対象のモデルファイルが見つかりません: {model_src}")
+        copied_total = 0
+        for task in MODEL_TASKS:
+            model_src = PROJECT_ROOT / "models" / task
+            if not model_src.exists():
+                continue
+            model_dest = models_root / task
+            model_dest.mkdir(parents=True, exist_ok=True)
+            for p in model_src.iterdir():
+                if p.is_file() and (
+                    p.name == "metadata.json"
+                    or (p.name.startswith("fold") and p.suffix == ".joblib")
+                ):
+                    shutil.copy2(p, model_dest / p.name)
+                    copied_total += 1
+        if copied_total == 0:
+            raise FileNotFoundError(f"コピー対象のモデルファイルが見つかりません: {PROJECT_ROOT / 'models'}")
     else:
-        (model_dest / ".gitkeep").write_text("", encoding="utf-8")
+        (models_root / "task2" / ".gitkeep").write_text("", encoding="utf-8")
 
-    # 4. データ用ディレクトリ（raw, history は空で作成）
+    # 4. データ用ディレクトリ（raw, history, entry_analysis は空で作成）
     data_dest = dist_dir / "data"
     (data_dest / "raw").mkdir(parents=True, exist_ok=True)
     (data_dest / "history").mkdir(parents=True, exist_ok=True)
+    (data_dest / "entry_analysis").mkdir(parents=True, exist_ok=True)
     (data_dest / "raw" / ".gitkeep").write_text("", encoding="utf-8")
     (data_dest / "history" / ".gitkeep").write_text("", encoding="utf-8")
+    (data_dest / "entry_analysis" / ".gitkeep").write_text("", encoding="utf-8")
     (data_dest / "positions.csv.example").write_text(POSITIONS_EXAMPLE_CONTENT, encoding="utf-8")
+    (data_dest / "watchlist.csv.example").write_text(WATCHLIST_EXAMPLE_CONTENT, encoding="utf-8")
 
     if include_positions:
         pos_src = PROJECT_ROOT / "data" / "positions.csv"
