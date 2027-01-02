@@ -91,6 +91,11 @@ def main() -> None:
     )
     parser = argparse.ArgumentParser(description="Run daily position check scheduler.")
     parser.add_argument(
+        "--run-now",
+        action="store_true",
+        help="Run daily check immediately on startup before waiting for schedule.",
+    )
+    parser.add_argument(
         "--run-entry-analysis",
         action="store_true",
         help="Also schedule and run entry analysis at 16:45 JST on weekdays.",

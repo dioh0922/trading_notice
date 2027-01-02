@@ -215,7 +215,7 @@ def run_entry_analysis_job(
 
     result = analyze_watchlist(
         watchlist=watchlist,
-        model_dir=cfg.model_dir,
+        model_dir=cfg.models_root_dir,
         ml_config_path=cfg.ml_config_path,
         raw_data_dir=cfg.raw_data_dir,
         entry_analysis_dir=cfg.entry_analysis_dir,

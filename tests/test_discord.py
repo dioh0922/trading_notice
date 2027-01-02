@@ -239,3 +239,41 @@ def test_send_entry_signal_behavior() -> None:
     assert sent is True
     assert called["url"] == "https://discord.com/api/webhooks/test"
 
+
+def test_build_entry_payload_includes_task3_days_and_errors() -> None:
+    result = EntryAnalysisResult(
+        run_at="2026-12-30T16:45:00",
+        total=2,
+        success_count=1,
+        error_count=1,
+        signals=[
+            EntrySignal(
+                code="285A",
+                name="キオクシア",
+                date="2026-12-30",
+                close=9081.0,
+                predictions={
+                    "task1": PredictionResult(label="up", confidence=0.82),
+                    "task3_hit": PredictionResult(label="upper", confidence=0.71),
+                    "task3_days": PredictionResult(label="14.5d", confidence=None, value=14.5),
+                },
+                status="success",
+            ),
+            EntrySignal(
+                code="9999",
+                name="Error Corp",
+                date="",
+                status="error",
+                error="CSV not found",
+            ),
+        ],
+    )
+    payload = build_entry_payload(result)
+    embed = payload["embeds"][0]
+    assert embed["color"] == COLOR_RED
+    field_values = "\n".join(f["value"] for f in embed["fields"])
+    assert "到達: `upper` (71.0%)" in field_values
+    assert "日数目安: 約14.5日" in field_values
+    assert "9999" in field_values
+    assert "CSV not found" in field_values
+

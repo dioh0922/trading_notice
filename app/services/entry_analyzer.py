@@ -25,7 +25,8 @@ class PredictionResult(BaseModel):
     """1タスク分の予測結果。"""
 
     label: str
-    confidence: float
+    confidence: float | None = None
+    value: float | None = None
 
 
 class EntrySignal(BaseModel):
@@ -48,6 +49,7 @@ class EntryAnalysisResult(BaseModel):
     success_count: int
     error_count: int
     signals: list[EntrySignal] = Field(default_factory=list)
+    market_errors: dict[str, str] = Field(default_factory=dict)
 
     @property
     def alert_signals(self) -> list[EntrySignal]:
@@ -55,20 +57,34 @@ class EntryAnalysisResult(BaseModel):
         alerts: list[EntrySignal] = []
         for signal in self.signals:
             pred = signal.predictions.get("task1")
-            if pred and pred.label in ("up", "down") and pred.confidence >= 0.70:
+            if (
+                pred
+                and pred.label in ("up", "down")
+                and pred.confidence is not None
+                and pred.confidence >= 0.70
+            ):
                 alerts.append(signal)
         return alerts
 
 
 def _format_predictions(predictions: dict[str, PredictionResult]) -> str:
-    return ", ".join(
-        f"{task}={pred.label}({pred.confidence:.2f})" for task, pred in predictions.items()
-    )
+    parts: list[str] = []
+    for task, pred in predictions.items():
+        if pred.confidence is not None:
+            parts.append(f"{task}={pred.label}({pred.confidence:.2f})")
+        else:
+            parts.append(f"{task}={pred.label}")
+    return ", ".join(parts)
 
 
 def _is_alert_signal(signal: EntrySignal) -> bool:
     pred = signal.predictions.get("task1")
-    return pred is not None and pred.label in ("up", "down") and pred.confidence >= 0.70
+    return (
+        pred is not None
+        and pred.label in ("up", "down")
+        and pred.confidence is not None
+        and pred.confidence >= 0.70
+    )
 
 
 def _ensure_feature_columns(latest_df: pl.DataFrame, feature_cols: list[str]) -> pl.DataFrame:
@@ -121,7 +137,11 @@ def _predict_for_ticker(
             # label_classes が無い場合は回帰モデルとして扱う
             vals = [float(m.predict(X)[0]) for m in models]
             avg_val = float(np.mean(vals))
-            predictions[task] = PredictionResult(label=f"{avg_val:.2f}", confidence=1.0)
+            predictions[task] = PredictionResult(
+                label=f"{avg_val:.1f}d",
+                confidence=None,
+                value=avg_val,
+            )
     return predictions
 
 
@@ -146,15 +166,35 @@ def analyze_watchlist(
     names = names or {}
     codes = [w.code for w in watchlist]
 
+    market_errors: dict[str, str] = {}
     if not skip_market_update and codes:
         log.info("Updating market data for %d watchlist tickers", len(codes))
-        update_market_data(codes, raw_data_dir)
+        mkt_res = update_market_data(codes, raw_data_dir)
+        market_errors = mkt_res.failed_errors
 
     ml_config = load_ml_config(ml_config_path)
     models_by_task = _load_entry_models(model_dir)
 
-    if not models_by_task:
-        log.warning("No entry models available; inference will be skipped.")
+    if "task1" not in models_by_task:
+        log.warning("Required entry model 'task1' not available under %s; skipping inference.", model_dir)
+        signals = [
+            EntrySignal(
+                code=rec.code,
+                name=rec.watch_name or names.get(rec.code, rec.code),
+                date="",
+                status="error",
+                error="Required entry model 'task1' not available",
+            )
+            for rec in watchlist
+        ]
+        return EntryAnalysisResult(
+            run_at=datetime.now(ZoneInfo("Asia/Tokyo")).isoformat(timespec="seconds"),
+            total=len(signals),
+            success_count=0,
+            error_count=len(signals),
+            signals=signals,
+            market_errors=market_errors,
+        )
 
     latest_by_ticker = get_latest_features_for_all(codes, raw_data_dir, ml_config)
 
@@ -209,6 +249,7 @@ def analyze_watchlist(
         success_count=success_count,
         error_count=error_count,
         signals=signals,
+        market_errors=market_errors,
     )
 
     if result.alert_signals:

@@ -220,6 +220,11 @@ def test_watchlist_repository_roundtrip(tmp_path: Path) -> None:
     assert rec.watch_name == "テスト"
     assert rec.added_at is not None
 
+    # 前後空白があっても重複登録されない
+    dup = repo.add(" TEST ", name="別名")
+    assert dup.code == "TEST"
+    assert len(repo.load_all()) == 1
+
     loaded = repo.load_all()
     assert len(loaded) == 1
     assert loaded[0].code == "TEST"
@@ -227,3 +232,83 @@ def test_watchlist_repository_roundtrip(tmp_path: Path) -> None:
     assert repo.remove("TEST") is True
     assert repo.load_all() == []
     assert repo.remove("TEST") is False
+
+
+def test_missing_task1_model_marks_error(
+    tmp_path: Path,
+    sample_raw_csv: Path,
+    ml_config_path: Path,
+) -> None:
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    import shutil
+
+    shutil.copy(sample_raw_csv, raw_dir / "TEST.csv")
+
+    watchlist = [WatchlistRecord(code="TEST", watch_name="テスト")]
+    result = analyze_watchlist(
+        watchlist=watchlist,
+        model_dir=tmp_path / "empty_models",
+        ml_config_path=ml_config_path,
+        raw_data_dir=raw_dir,
+        entry_analysis_dir=tmp_path / "entry_analysis",
+        skip_market_update=True,
+    )
+
+    assert result.total == 1
+    assert result.success_count == 0
+    assert result.error_count == 1
+    assert result.signals[0].status == "error"
+
+
+def test_regression_task3_days_prediction(
+    monkeypatch,
+    tmp_path: Path,
+    sample_raw_csv: Path,
+    ml_config_path: Path,
+) -> None:
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    import shutil
+
+    shutil.copy(sample_raw_csv, raw_dir / "TEST.csv")
+
+    ml_config = load_ml_config(ml_config_path)
+    latest = get_latest_features_for_all(["TEST"], raw_dir, ml_config)["TEST"]
+    feature_cols = [c for c in latest.columns if c not in ("date", "ticker")]
+
+    class _FakeRegressor:
+        def predict(self, X: Any) -> Any:
+            return np.array([15.4])
+
+    models_dir = tmp_path / "models"
+    (models_dir / "task1").mkdir(parents=True)
+    (models_dir / "task3_days").mkdir(parents=True)
+
+    def fake_load(task_dir: Path) -> tuple[list[Any], dict[str, Any]]:
+        if task_dir.name == "task3_days":
+            return [_FakeRegressor()], {
+                "feature_columns": feature_cols,
+                "label_classes": None,
+                "train_info": {"n_folds": 1},
+            }
+        return [_FakeModel(label_idx=1)], {
+            "feature_columns": feature_cols,
+            "label_classes": ["down", "up", "range"],
+            "train_info": {"n_folds": 1},
+        }
+
+    monkeypatch.setattr("app.services.entry_analyzer.load_ensemble_models", fake_load)
+
+    result = analyze_watchlist(
+        watchlist=[WatchlistRecord(code="TEST")],
+        model_dir=models_dir,
+        ml_config_path=ml_config_path,
+        raw_data_dir=raw_dir,
+        entry_analysis_dir=tmp_path / "entry_analysis",
+        skip_market_update=True,
+    )
+
+    preds = result.signals[0].predictions
+    assert preds["task3_days"].confidence is None
+    assert preds["task3_days"].value == pytest.approx(15.4)

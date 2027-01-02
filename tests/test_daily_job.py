@@ -176,3 +176,49 @@ def test_daily_job_main_prints_summary(tmp_path: Path, monkeypatch, capsys) -> N
     assert "# ポジション分析一括チェックレポート (2026-12-26)" in captured.out
     assert "現在、アラートが発生している銘柄はありません。" in captured.out
     assert "| 2331 | ALSOK |" in captured.out
+
+
+def test_run_entry_analysis_job_uses_models_root_dir(tmp_path: Path, monkeypatch) -> None:
+    from app.services.daily_job import run_entry_analysis_job
+    from app.services.entry_analyzer import EntryAnalysisResult
+
+    models_root = tmp_path / "models"
+    settings = Settings(
+        models_root_dir=models_root,
+        model_dir=models_root / "task2",
+        watchlist_csv_path=tmp_path / "watchlist.csv",
+        raw_data_dir=tmp_path / "raw",
+        entry_analysis_dir=tmp_path / "entry_analysis",
+    )
+
+    captured: dict[str, Path] = {}
+
+    def fake_analyze_watchlist(**kwargs) -> EntryAnalysisResult:
+        captured["model_dir"] = kwargs["model_dir"]
+        return EntryAnalysisResult(
+            run_at="2026-12-30T16:45:00",
+            total=0,
+            success_count=0,
+            error_count=0,
+            signals=[],
+        )
+
+    monkeypatch.setattr("app.services.daily_job.analyze_watchlist", fake_analyze_watchlist)
+    run_entry_analysis_job(settings=settings, skip_market_update=True, skip_discord=True)
+    assert captured["model_dir"] == models_root
+
+
+def test_scheduler_main_accepts_run_now_and_entry_analysis(monkeypatch) -> None:
+    from app import scheduler
+
+    called: dict[str, bool] = {}
+
+    def fake_run_scheduler(*, run_now: bool = False, run_entry_analysis: bool = False) -> None:
+        called["run_now"] = run_now
+        called["run_entry_analysis"] = run_entry_analysis
+
+    monkeypatch.setattr(scheduler, "run_scheduler", fake_run_scheduler)
+    monkeypatch.setattr("sys.argv", ["scheduler.py", "--run-now", "--run-entry-analysis"])
+
+    scheduler.main()
+    assert called == {"run_now": True, "run_entry_analysis": True}

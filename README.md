@@ -81,7 +81,7 @@ python -m app.services.daily_job --run-entry-analysis --skip-market-update --ski
 ### スケジューラで自動実行
 
 `--run-entry-analysis` を付けると、平日 16:45 JST にもウォッチリスト分析が実行されます。
-強いシグナル（`upper`/`lower` かつ信頼度 >= 0.70）がある場合、
+強いシグナル（`task1` の `up`/`down` かつ信頼度 >= 0.70）がある場合、
 `DISCORD_ENTRY_ALERT=true` が設定されていれば Discord に通知されます。
 
 ```bash
